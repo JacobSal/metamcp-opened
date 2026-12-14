@@ -49,8 +49,57 @@ function getLocale(request: NextRequest): string {
   return defaultLocale;
 }
 
+// Loopback IPs that are the same machine as "localhost". Docker Desktop builds
+// its port link from the bound host IP (compose binds 127.0.0.1:12008), so it
+// opens http://127.0.0.1:12008 — which fails the APP_URL origin check.
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]"]);
+
+// If APP_URL is on localhost and the request came in via a loopback IP,
+// redirect to the same path on APP_URL. Never touches non-localhost APP_URLs.
+function redirectLoopbackToAppUrl(request: NextRequest): NextResponse | null {
+  const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (!appUrl) return null;
+
+  let target: URL;
+  try {
+    target = new URL(appUrl);
+  } catch {
+    return null;
+  }
+  if (target.hostname !== "localhost") return null;
+
+  const host =
+    request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
+  const hostname = host.replace(/:\d+$/, "");
+  if (!LOOPBACK_HOSTS.has(hostname)) return null;
+
+  const url = new URL(
+    request.nextUrl.pathname + request.nextUrl.search,
+    target.origin,
+  );
+  // Not NextResponse.redirect: Next sees localhost:12008 as its own origin and
+  // rewrites the Location header to a relative "/", which the browser resolves
+  // against 127.0.0.1 again (redirect loop). A meta-refresh page has no
+  // Location header for Next to relativize.
+  const href = url.toString().replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  return new NextResponse(
+    `<!doctype html><meta http-equiv="refresh" content="0;url=${href}">` +
+      `<a href="${href}">Continue to ${target.origin}</a>`,
+    {
+      status: 200,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    },
+  );
+}
+
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+
+  const loopbackRedirect = redirectLoopbackToAppUrl(request);
+  if (loopbackRedirect) return loopbackRedirect;
 
   // Skip middleware for static files and API routes
   if (
