@@ -7,7 +7,7 @@ services:
       context: .
     env_file: .env
     ports:
-      - "12008:12008"
+      - "127.0.0.1:12008:12008"
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -30,7 +30,16 @@ services:
       # - ${PROJECTS_PATH:-./data/projects}:/data/projects
       - ${USER_PATH:-C:\\Users\\jsalm}:/mnt
       # - /var/run/docker.sock:/var/run/docker.sock # maybe allow docker stdio integrations?
-      - ./mcp-assets/:/mcp-assets # serve kairn to here?
+      - ./mcp-assets/:/mcp-assets
+      # Kairn workspace pointer. The kairn MCP server is launched by MetaMCP as
+      # `uvx --from kairn-ai kairn serve /mcp-assets/brain` — that in-container
+      # path never changes. KAIRN_BRAIN_DIR picks WHICH host folder is mounted
+      # there, resolved when the container starts. Keep it outside any git repo
+      # so no git operation can touch the live DB, e.g.
+      #   KAIRN_BRAIN_DIR=C:\Users\jsalm\.kairn\brain
+      # Folder must contain kairn.db (+ config.yaml), or run `kairn init` there.
+      # Change it, then `docker compose up -d app` to re-point Kairn.
+      - ${KAIRN_BRAIN_DIR:-./mcp-assets/brain}:/mcp-assets/brain
       # Persist the uv cache across container recreates. Without this, every
       # `docker compose up -d`/recreate wipes the writable layer and the next
       # `uvx <pkg>@latest` spawn for each STDIO server cold-installs from
@@ -52,7 +61,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-metamcp_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-m3t4mcp}
     ports:
-      - "${POSTGRES_EXTERNAL_PORT:-9433}:5432"
+      - "127.0.0.1:${POSTGRES_EXTERNAL_PORT:-9433}:5432"
     volumes:
       - ./pg-init-scripts:/docker-entrypoint-initdb.d
       - postgres_data:/var/lib/postgresql/data
@@ -68,8 +77,15 @@ services:
 
 # ── Volumes ──────────────────────────────────────────────────────────────────
 volumes:
+  # DB data is declared `external` so Compose NEVER destroys it — not even on
+  # `docker compose down -v`. A stray `-v`/`--volumes` (or the repo's own
+  # `dev:docker:clean`) can no longer wipe your MCP servers / namespaces /
+  # endpoints. `name:` pins this to the pre-existing project-prefixed volume so
+  # current data is preserved. One-time create on a fresh machine:
+  #   docker volume create metamcp-opened_postgres_data
   postgres_data:
-    driver: local
+    external: true
+    name: metamcp-opened_postgres_data
   uv_cache:
     driver: local
   nextjs:
