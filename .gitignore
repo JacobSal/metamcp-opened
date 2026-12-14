@@ -6,6 +6,14 @@ __archive/*
 .quantum-lens
 .docs/mcp_json_saves
 
+# Kairn live database (runtime state, held open by the kairn MCP process).
+# Never track it: checkout/reset/stash would overwrite or delete the live DB.
+# Location is chosen at container start via KAIRN_BRAIN_DIR (see docker-compose.yml).
+mcp-assets/brain/kairn.db
+mcp-assets/brain/kairn.db-shm
+mcp-assets/brain/kairn.db-wal
+mcp-assets/brain/*.db-journal
+
 # Dependencies
 node_modules
 .pnp
